@@ -1,27 +1,18 @@
 import { BASE_URL1 } from "./constants";
 export const API_ENDPOINTS = {
   AUTH: {
-    LOGIN: "/users/loginuser",
+    LOGIN: `${BASE_URL1}/users/loginuser`,
+    RESET_PASSWORD: `${BASE_URL1}/users/resetpass`,
   },
 
   DASHBOARD: {
     SUMMARY: "/dashboard",
   },
 
-  USERS: {
-    LIST: "/users",
-    DETAIL: (id) => `/users/${id}`,
-  },
-
   PRODUCTS: {
     LIST: "/products",
     DETAIL: (id) => `/products/${id}`,
   },
-
-  DEPARTMENTS: {
-    CREATE: "/dept/createdept",
-  },
-
   PERMISSIONS: {
     CREATE: "/permission/createpermission",
   },
@@ -40,8 +31,24 @@ export const API_ENDPOINTS = {
     VERIFY: `${BASE_URL1}/tenant/verifytenant`,
   },
 
+  DEPARTMENTS: {
+    // POST  needs:  Authorization: Bearer <token>
+    LIST: `${BASE_URL1}/dept/dtl`,
+    CREATE: `${BASE_URL1}/dept/createdept`,
+  },
+
+  USERS: {
+    LIST: `${BASE_URL1}/users/allusers`,
+    CREATE_WITH_DEPT: `${BASE_URL1}/users/createuserdept`,
+    VERIFY: `${BASE_URL1}/users/verifytenantuser`,
+    RESET_PASSWORD: `${BASE_URL1}/users/resetpass`,
+  },
+
   USER_ROLES: {
     CREATE: `${BASE_URL1}/user-role/createrolesuper`,
     DELETE: `${BASE_URL1}/user-role/delete`,
+    TENANT_LIST: `${BASE_URL1}/user-role/tenant/list`,
   },
+  
+
 };

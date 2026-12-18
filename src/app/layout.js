@@ -4,6 +4,7 @@
 import "./globals.css";
 import QueryProvider from "@/providers/query-provider";
 import { Inter } from "next/font/google";
+import AppToaster from "@/components/common/app-toaster";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -33,8 +34,11 @@ export default function RootLayout({ children }) {
           }}
         />
       </head>
-      <body className={`${inter.variable} font-sans antialiased`}>
-        <QueryProvider>{children}</QueryProvider>
+     <body
+  suppressHydrationWarning
+  className={`${inter.variable} font-sans antialiased`}
+>
+        <QueryProvider>{children} <AppToaster /></QueryProvider>
       </body>
     </html>
   );

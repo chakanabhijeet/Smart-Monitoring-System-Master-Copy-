@@ -1,13 +1,16 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Slide, toast } from "react-toastify";
 
 import { useAuthStore } from "@/features/auth/store/auth.store";
+import { authService } from "@/features/auth/services/auth.service";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { decodeJwtPayload } from "@/lib/jwt";
 import { ROUTES } from "@/constants/routes";
 import DashboardLayout from "@/components/layout/dashboard-layout";
+import LogoutDialog from "@/components/common/logout-dialog";
 
 import {
   Card,
@@ -41,6 +44,8 @@ import {
   Fingerprint,
   Info,
   Sparkles,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 import { useForm } from "react-hook-form";
@@ -49,6 +54,66 @@ import { z } from "zod";
 
 const APP_NAME = "Smart Monitoring System";
 const APP_VERSION = "0.1.0";
+const PASSWORD_TOAST_MS = 3000;
+const RESET_REDIRECT_MS = 1200;
+
+function showPasswordChangedToast(detail) {
+  toast(
+    <div className="flex items-center gap-3 px-3.5 py-3">
+      <div className="lt-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563eb] to-[#0891d1] shadow-sm shadow-blue-500/30">
+        <svg
+          viewBox="0 0 24 24"
+          className="h-[18px] w-[18px]"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path className="lt-check" d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] font-bold leading-tight text-slate-900">
+          Password changed successfully
+        </p>
+
+        <p className="mt-0.5 truncate text-[12px] font-medium text-slate-500">
+          {detail || "Please sign in again with your new password"}
+        </p>
+      </div>
+    </div>,
+    {
+      toastId: "password-changed-success",
+      position: "top-center",
+      autoClose: PASSWORD_TOAST_MS,
+      closeOnClick: true,
+      pauseOnHover: false,
+      pauseOnFocusLoss: false,
+      draggable: false,
+      closeButton: false,
+      transition: Slide,
+      theme: "light",
+      icon: false,
+      style: {
+        background: "#ffffff",
+        padding: 0,
+        minHeight: 0,
+        borderRadius: "12px",
+        border: "1px solid #dbeafe",
+        borderLeft: "4px solid #2563eb",
+        boxShadow: "0 10px 30px rgba(6,25,74,.18)",
+      },
+      bodyStyle: { padding: 0, margin: 0 },
+      progressStyle: {
+        height: "3px",
+        background: "linear-gradient(90deg, #2563eb, #08a4d4)",
+      },
+    }
+  );
+}
 
 const passwordSchema = z
   .object({
@@ -104,8 +169,35 @@ const formatRole = (role) => {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 };
 
+/* ============================================================
+   REUSABLE CARD HEADER
+   ============================================================ */
+
+const SectionHeader = ({ icon: Icon, title, description }) => (
+  <CardHeader className="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-slate-800">
+    <div className="flex min-w-0 items-center gap-3">
+      <div className={sectionIconClass}>
+        <Icon className="h-5 w-5" />
+      </div>
+
+      <div className="min-w-0">
+        <CardTitle className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          {title}
+        </CardTitle>
+
+        <CardDescription className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          {description}
+        </CardDescription>
+      </div>
+    </div>
+  </CardHeader>
+);
+
 export default function SettingsPage() {
   const router = useRouter();
+
+  // Opens the "Log out?" popup
+  const [logoutOpen, setLogoutOpen] = useState(false);
 
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.token);
@@ -144,39 +236,16 @@ export default function SettingsPage() {
 
   /* ============================================================
      THEME
+     "System" is light for now. Only "Dark" turns the dark theme on.
      ============================================================ */
 
   const [theme, setThemeState] = useState(() => {
     if (typeof window === "undefined") return "system";
 
-    const stored = localStorage.getItem("theme");
-
-    if (stored) return stored;
-
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return localStorage.getItem("theme") || "system";
   });
 
-  const [systemDark, setSystemDark] = useState(false);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-
-    const updateSystemTheme = () => {
-      setSystemDark(mediaQuery.matches);
-    };
-
-    updateSystemTheme();
-
-    mediaQuery.addEventListener("change", updateSystemTheme);
-
-    return () => {
-      mediaQuery.removeEventListener("change", updateSystemTheme);
-    };
-  }, []);
-
-  const isDark = theme === "dark" || (theme === "system" && systemDark);
+  const isDark = theme === "dark";
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
@@ -185,12 +254,6 @@ export default function SettingsPage() {
 
   const handleThemeChange = (value) => {
     setThemeState(value);
-
-    const shouldBeDark =
-      value === "dark" || (value === "system" && systemDark);
-
-    document.documentElement.classList.toggle("dark", shouldBeDark);
-    localStorage.setItem("theme", value);
   };
 
   /* ============================================================
@@ -198,10 +261,27 @@ export default function SettingsPage() {
      ============================================================ */
 
   const [passwordStatus, setPasswordStatus] = useState(null);
+  const [passwordMessage, setPasswordMessage] = useState("");
+  const [isRedirecting, setIsRedirecting] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  useEffect(() => {
+    if (!isRedirecting) return;
+
+    const timer = window.setTimeout(() => {
+      logout();
+      router.replace(ROUTES.LOGIN);
+    }, RESET_REDIRECT_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [isRedirecting, logout, router]);
 
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(passwordSchema),
@@ -213,25 +293,39 @@ export default function SettingsPage() {
   });
 
   const onChangePassword = async (values) => {
+    if (isRedirecting) return;
+
     setPasswordStatus(null);
+    setPasswordMessage("");
 
     try {
-      // Replace this simulated request with your password API.
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      const result = await authService.resetPassword({
+        oldPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      });
+
+      const successText = result.message || "Password changed successfully.";
       setPasswordStatus("success");
-    } catch {
+      setPasswordMessage(`${successText} Redirecting to login...`);
+      setIsRedirecting(true);
+      reset();
+
+      showPasswordChangedToast("Please sign in again with your new password");
+    } catch (error) {
       setPasswordStatus("error");
+      setPasswordMessage(
+        getApiErrorMessage(error, "Failed to change password. Try again.")
+      );
     }
   };
 
   /* ============================================================
      LOGOUT
+     The button opens the popup. The popup does the actual logout
+     (confirm -> signing out -> success -> login page).
      ============================================================ */
 
-  const handleLogout = () => {
-    logout();
-    router.replace(ROUTES.LOGIN);
-  };
+  const handleLogout = () => setLogoutOpen(true);
 
   /* ============================================================
      THEME OPTIONS
@@ -253,34 +347,10 @@ export default function SettingsPage() {
     {
       value: "system",
       label: "System",
-      description: "Follow device",
+      description: "Light for now",
       icon: Monitor,
     },
   ];
-
-  /* ============================================================
-     REUSABLE CARD HEADER
-     ============================================================ */
-
-  const SectionHeader = ({ icon: Icon, title, description }) => (
-    <CardHeader className="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-slate-800">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className={sectionIconClass}>
-          <Icon className="h-5 w-5" />
-        </div>
-
-        <div className="min-w-0">
-          <CardTitle className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            {title}
-          </CardTitle>
-
-          <CardDescription className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            {description}
-          </CardDescription>
-        </div>
-      </div>
-    </CardHeader>
-  );
 
   /* ============================================================
      RENDER
@@ -479,15 +549,30 @@ export default function SettingsPage() {
                       Current Password
                     </Label>
 
-                    <Input
-                      id="currentPassword"
-                      type="password"
-                      placeholder="Enter current password"
-                      autoComplete="current-password"
-                      {...register("currentPassword")}
-                      aria-invalid={!!errors.currentPassword}
-                      className="h-11 rounded-xl border-slate-200 bg-slate-50/70 text-sm focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800/60"
-                    />
+                    <div className="relative">
+                      <Input
+                        id="currentPassword"
+                        type={showCurrentPassword ? "text" : "password"}
+                        placeholder="Enter current password"
+                        autoComplete="current-password"
+                        {...register("currentPassword")}
+                        aria-invalid={!!errors.currentPassword}
+                        className="h-11 rounded-xl border-slate-200 bg-slate-50/70 pr-11 text-sm focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800/60"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setShowCurrentPassword((prev) => !prev)}
+                        aria-label={showCurrentPassword ? "Hide current password" : "Show current password"}
+                        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                      >
+                        {showCurrentPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
 
                     {errors.currentPassword && (
                       <p className="text-xs font-medium text-destructive">
@@ -504,15 +589,30 @@ export default function SettingsPage() {
                       New Password
                     </Label>
 
-                    <Input
-                      id="newPassword"
-                      type="password"
-                      placeholder="Enter new password"
-                      autoComplete="new-password"
-                      {...register("newPassword")}
-                      aria-invalid={!!errors.newPassword}
-                      className="h-11 rounded-xl border-slate-200 bg-slate-50/70 text-sm focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800/60"
-                    />
+                    <div className="relative">
+                      <Input
+                        id="newPassword"
+                        type={showNewPassword ? "text" : "password"}
+                        placeholder="Enter new password"
+                        autoComplete="new-password"
+                        {...register("newPassword")}
+                        aria-invalid={!!errors.newPassword}
+                        className="h-11 rounded-xl border-slate-200 bg-slate-50/70 pr-11 text-sm focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800/60"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
 
                     {errors.newPassword && (
                       <p className="text-xs font-medium text-destructive">
@@ -529,15 +629,30 @@ export default function SettingsPage() {
                       Confirm New Password
                     </Label>
 
-                    <Input
-                      id="confirmPassword"
-                      type="password"
-                      placeholder="Confirm new password"
-                      autoComplete="new-password"
-                      {...register("confirmPassword")}
-                      aria-invalid={!!errors.confirmPassword}
-                      className="h-11 rounded-xl border-slate-200 bg-slate-50/70 text-sm focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800/60"
-                    />
+                    <div className="relative">
+                      <Input
+                        id="confirmPassword"
+                        type={showConfirmPassword ? "text" : "password"}
+                        placeholder="Confirm new password"
+                        autoComplete="new-password"
+                        {...register("confirmPassword")}
+                        aria-invalid={!!errors.confirmPassword}
+                        className="h-11 rounded-xl border-slate-200 bg-slate-50/70 pr-11 text-sm focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800/60"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
 
                     {errors.confirmPassword && (
                       <p className="text-xs font-medium text-destructive">
@@ -549,24 +664,28 @@ export default function SettingsPage() {
                   {passwordStatus === "success" && (
                     <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-500/10 dark:text-emerald-300">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
-                      Password changed successfully.
+                      <span>{passwordMessage || "Password reset successfully."}</span>
                     </div>
                   )}
 
                   {passwordStatus === "error" && (
                     <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-500/10 dark:text-red-300">
                       <AlertCircle className="h-4 w-4 shrink-0" />
-                      Failed to change password. Try again.
+                      <span>{passwordMessage || "Failed to change password. Try again."}</span>
                     </div>
                   )}
 
                   <Button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isRedirecting}
                     className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700"
                   >
                     <Save className="mr-2 h-4 w-4" />
-                    {isSubmitting ? "Saving..." : "Save Changes"}
+                    {isSubmitting
+                      ? "Saving..."
+                      : isRedirecting
+                      ? "Redirecting to login..."
+                      : "Save Changes"}
                   </Button>
                 </form>
               </CardContent>
@@ -784,6 +903,14 @@ export default function SettingsPage() {
           </div>
         </div>
       </main>
+
+      {/* LOGOUT POPUP (confirm -> signing out -> success -> login) */}
+
+      <LogoutDialog
+        open={logoutOpen}
+        onClose={() => setLogoutOpen(false)}
+        displayName={displayName}
+      />
     </DashboardLayout>
   );
 }
